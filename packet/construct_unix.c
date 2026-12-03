@@ -440,8 +440,8 @@ int open_stream_socket(
     const struct net_state_t *net_state,
     int protocol,
     int port,
-    const struct sockaddr_storage *src_sockaddr,
-    const struct sockaddr_storage *dest_sockaddr,
+    struct sockaddr_storage *src_sockaddr,
+    struct sockaddr_storage *dest_sockaddr,
     const struct probe_param_t *param)
 {
     int stream_socket;
@@ -500,6 +500,10 @@ int open_stream_socket(
             return -1;
         }
     }
+
+    /*  Remember the ports so replies can be matched against them  */
+    *sockaddr_port_offset(src_sockaddr) = htons(port);
+    *sockaddr_port_offset(dest_sockaddr) = htons(dest_port);
 
     return stream_socket;
 }
