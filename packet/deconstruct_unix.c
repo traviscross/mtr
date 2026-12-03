@@ -55,6 +55,49 @@ void find_and_receive_probe(
 }
 
 /*
+    Check that the IP header embedded in an ICMP reply carries the
+    addresses of the given probe.
+*/
+static
+bool inner_ip_matches_probe(
+    const struct probe_t *probe,
+    const struct sockaddr_storage *remote_addr,
+    int af,
+    const void *ip)
+{
+    const void *saddr, *daddr;
+
+    if (probe->remote_addr.ss_family != remote_addr->ss_family)
+        return false;
+
+    if (af == AF_INET)
+    {
+        saddr = &((struct IPHeader *)ip)->saddr;
+        daddr = &((struct IPHeader *)ip)->daddr;
+    } else
+    if (af == AF_INET6)
+    {
+        daddr = &((struct IP6Header *)ip)->daddr;
+        saddr = &((struct IP6Header *)ip)->saddr;
+    } else
+    {
+        return false;
+    }
+
+    if ( memcmp(sockaddr_addr_offset(&probe->remote_addr),
+               daddr,
+               sockaddr_addr_size(&probe->remote_addr)) != 0 )
+        return false;
+
+    if ( memcmp(sockaddr_addr_offset(&probe->local_addr),
+           saddr,
+           sockaddr_addr_size(&probe->local_addr)) != 0)
+        return false;
+
+    return true;
+}
+
+/*
     Handle a UDP packet received embedded in an ICMP reply.
     The sequence number identifying the probe might be in
     the source port number, the destination port number, or
@@ -85,38 +128,13 @@ void handle_inner_udp_packet(
     if (probe == NULL)
         return;
 
-    if (probe->remote_addr.ss_family != remote_addr->ss_family)
-        return;
-
     if (udp->dstport != *sockaddr_port_offset(&probe->remote_addr) )
         return;
 
     if (udp->srcport != *sockaddr_port_offset(&probe->local_addr) )
         return;
 
-    void *saddr, *daddr;
-    if (af == AF_INET)
-    {
-        saddr = &((struct IPHeader *)ip)->saddr;
-        daddr = &((struct IPHeader *)ip)->daddr;
-    } else
-    if (af == AF_INET6)
-    {
-        daddr = &((struct IP6Header *)ip)->daddr;
-        saddr = &((struct IP6Header *)ip)->saddr;
-    } else
-    {
-        return;
-    }
-
-    if ( memcmp(sockaddr_addr_offset(&probe->remote_addr),
-               daddr,
-               sockaddr_addr_size(&probe->remote_addr)) != 0 )
-            return;
-
-    if ( memcmp(sockaddr_addr_offset(&probe->local_addr),
-           saddr,
-           sockaddr_addr_size(&probe->local_addr)) != 0)
+    if (!inner_ip_matches_probe(probe, remote_addr, af, ip))
         return;
 
     /* probe is not null */
