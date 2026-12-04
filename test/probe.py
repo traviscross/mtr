@@ -20,6 +20,7 @@
 '''Test sending probes and receiving responses.'''
 
 import socket
+import struct
 import sys
 import time
 import unittest
@@ -385,6 +386,96 @@ class TestProbeTCP(mtrpacket.MtrPacketTest):
         reply = self.parse_reply()
         self.assertEqual(reply.command_name, 'reply')
 
+
+TCP_VERIFY_TARGET = '192.0.2.1'  # TEST-NET-1, never answers
+TCP_VERIFY_PORT = 443
+TCP_VERIFY_SOURCE_PORT = 33434  # MIN_PORT, source port of the first probe
+
+
+def icmp_checksum(data):  # type: (bytes) -> int
+    'Compute the Internet checksum of a buffer'
+
+    if len(data) % 2:
+        data += b'\0'
+
+    total = sum(struct.unpack('!%dH' % (len(data) // 2), data))
+    total = (total >> 16) + (total & 0xffff)
+    total += total >> 16
+
+    return ~total & 0xffff
+
+
+def local_address_for(destination):  # type: (str) -> str
+    'Find the source address the kernel would use to reach a destination'
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.connect((destination, 9))
+    address = sock.getsockname()[0]
+    sock.close()
+
+    return address
+
+
+def build_tcp_time_exceeded(inner_src, inner_dst, src_port, dst_port):
+    'Build an ICMP time-exceeded message quoting an IPv4 TCP SYN packet'
+
+    tcp = struct.pack('!HHIIBBHHH', src_port, dst_port, 1, 0,
+                      5 << 4, 0x02, 1024, 0, 0)
+    ip = struct.pack('!BBHHHBBH4s4s', 0x45, 0, 20 + len(tcp), 0, 0,
+                     1, socket.IPPROTO_TCP, 0,
+                     socket.inet_aton(inner_src),
+                     socket.inet_aton(inner_dst))
+    body = ip + tcp
+
+    csum = icmp_checksum(struct.pack('!BBHI', 11, 0, 0, 0) + body)
+    return struct.pack('!BBHI', 11, 0, csum, 0) + body
+
+
+class TestTCPReplyVerification(mtrpacket.MtrPacketTest):
+    '''Test that ICMP errors quoting a TCP probe are only accepted when
+    the quoted ports and addresses match the probe'''
+
+    def probe_and_inject(self, dst_port=TCP_VERIFY_PORT,
+                         inner_dst=TCP_VERIFY_TARGET):
+        '''Send a TCP probe, inject a time-exceeded message quoting it
+        with the given destination port and address, and return the reply'''
+
+        cmd = '90 send-probe ip-4 ' + TCP_VERIFY_TARGET + \
+            ' protocol tcp port ' + str(TCP_VERIFY_PORT) + \
+            ' ttl 5 timeout 2'
+        self.write_command(cmd)
+
+        #  Give mtr-packet time to register the probe
+        time.sleep(0.3)
+
+        packet = build_tcp_time_exceeded(
+            local_address_for(TCP_VERIFY_TARGET), inner_dst,
+            TCP_VERIFY_SOURCE_PORT, dst_port)
+
+        sender = socket.socket(
+            socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_ICMP)
+        sender.sendto(packet, ('127.0.0.1', 0))
+        sender.close()
+
+        return self.parse_reply()
+
+    def test_matching_reply_accepted(self):
+        'Test a reply quoting the right ports and addresses is accepted'
+
+        reply = self.probe_and_inject()
+        self.assertEqual(reply.command_name, 'ttl-expired')
+
+    def test_wrong_destination_port_ignored(self):
+        'Test a reply quoting a different destination port is ignored'
+
+        reply = self.probe_and_inject(dst_port=TCP_VERIFY_PORT + 1)
+        self.assertEqual(reply.command_name, 'no-reply')
+
+    def test_wrong_destination_address_ignored(self):
+        'Test a reply quoting a different destination address is ignored'
+
+        reply = self.probe_and_inject(inner_dst='192.0.2.2')
+        self.assertEqual(reply.command_name, 'no-reply')
 
 class TestProbeSCTP(mtrpacket.MtrPacketTest):
     'Test SCTP probes'
