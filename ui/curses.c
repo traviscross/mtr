@@ -568,10 +568,8 @@ static void mtr_gen_scale(
 {
     int *saved, i, max, at;
     int range;
-    static int low_ms, high_ms;
-
-    low_ms = 1000000;
-    high_ms = -1;
+    int low_ms = INT_MAX;
+    int high_ms = -1;
 
     for (i = 0; i < NUM_FACTORS; i++) {
         scale[i] = 0;
@@ -598,6 +596,9 @@ static void mtr_gen_scale(
             }
         }
     }
+    if (high_ms < 0)
+        return;
+
     range = high_ms - low_ms;
     for (i = 0; i < NUM_FACTORS; i++) {
         scale[i] = low_ms + ((double) range * factors[i]);
@@ -656,12 +657,12 @@ static void mtr_print_scaled(
 }
 
 #ifdef WITH_BRAILLE_DISPLAY
-static int current_host_range_low_ms = 1000000;
+static int current_host_range_low_ms = INT_MAX;
 static int current_host_range_high_ms = -1;
 
 static void compute_current_host_range(const int *ms_data, size_t length)
 {
-    current_host_range_low_ms = 1000000;
+    current_host_range_low_ms = INT_MAX;
     current_host_range_high_ms = -1;
 
     for (int i=0; i<length; ++i) {
@@ -677,14 +678,11 @@ static void compute_current_host_range(const int *ms_data, size_t length)
 
 static const int scale_ms_to_braille_factor(int ms)
 {
-    if (ms <= 0)
+    if (ms <= 0 || current_host_range_high_ms <= current_host_range_low_ms)
         return 0;
 
     int ms_range = current_host_range_high_ms - current_host_range_low_ms;
-    if (ms_range < 1)
-        return 0;
-
-    return (ms - current_host_range_low_ms) * 4 / ms_range;
+    return (int) ((ms - current_host_range_low_ms) * 4LL / ms_range);
 }
 
 static const wchar_t *braille_char_lookup(
