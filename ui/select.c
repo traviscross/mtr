@@ -74,6 +74,21 @@ static void timeval_add_usec(
     timeval->tv_usec %= 1000000;
 }
 
+/* Repaint after activity at up to 10 Hz. Between events the curses
+ * screen only needs a repaint when its displayed clock changes. */
+static struct timeval redraw_deadline(
+    struct timeval last_redraw, int idle_curses)
+{
+    time_t clock_tick = last_redraw.tv_sec + 1;
+
+    timeval_add_usec(&last_redraw, MIN_DISPLAY_REDRAW_USEC);
+    if (idle_curses && last_redraw.tv_sec < clock_tick) {
+        last_redraw.tv_sec = clock_tick;
+        last_redraw.tv_usec = 0;
+    }
+    return last_redraw;
+}
+
 static void timeval_subtract(
     struct timeval *result,
     const struct timeval *end,
@@ -116,7 +131,13 @@ void select_loop(
     int paused = 0;
     struct timeval lasttime, thistime, selecttime;
     struct timeval startgrace;
-    struct timeval nextredraw;
+    struct timeval last_redraw = {0, 0};
+#ifdef HAVE_CURSES
+    const int curses_display = ctl->DisplayMode == DisplayCurses;
+#else
+    const int curses_display = 0;
+#endif
+    int display_changed = 1;
     int dt;
     int rv;
     int graceperiod = 0;
@@ -129,7 +150,6 @@ void select_loop(
     memset(&startgrace, 0, sizeof(startgrace));
 
     gettimeofday(&lasttime, NULL);
-    nextredraw = lasttime;
 
     while (1) {
         if (interrupted) {
@@ -190,13 +210,15 @@ void select_loop(
                             &selecttime);
 
             } else {
+                struct timeval deadline =
+                    redraw_deadline(last_redraw, curses_display && !display_changed);
                 gettimeofday(&thistime, NULL);
 
                 if (ctl->Interactive
-                    && timeval_after_or_equal(&thistime, &nextredraw)) {
+                    && timeval_after_or_equal(&thistime, &deadline)) {
                     display_redraw(ctl);
-                    nextredraw = thistime;
-                    timeval_add_usec(&nextredraw, MIN_DISPLAY_REDRAW_USEC);
+                    display_changed = 0;
+                    last_redraw = thistime;
                 }
 
                 if (thistime.tv_sec > lasttime.tv_sec + intervaltime.tv_sec
@@ -214,8 +236,11 @@ void select_loop(
                         }
 
                         /* do not send out batch when we've already initiated grace period */
-                        if (!graceperiod && net_send_batch(ctl))
-                            NumPing++;
+                        if (!graceperiod) {
+                            if (net_send_batch(ctl))
+                                NumPing++;
+                            display_changed = 1;
+                        }
                     }
                 }
 
@@ -259,7 +284,8 @@ void select_loop(
                      * Packet and resolver events must still be handled
                      * immediately; only terminal repainting is capped.
                      */
-                    timeval_subtract(&redrawtime, &nextredraw, &thistime);
+                    deadline = redraw_deadline(last_redraw, curses_display && !display_changed);
+                    timeval_subtract(&redrawtime, &deadline, &thistime);
                     timeval_min(&selecttime, &redrawtime);
                 }
 
@@ -367,6 +393,8 @@ void select_loop(
             }
             anyset = 1;
         }
+        if (anyset)
+            display_changed = 1;
     }
     return;
 }
