@@ -585,7 +585,7 @@ static void mtr_gen_scale(
     }
 
     max = net_max(ctl);
-    for (at = ctl->display_offset; at < max; at++) {
+    for (at = net_min(ctl) + ctl->display_offset; at < max; at++) {
         saved = net_saved_pings(at);
         for (i = 0; i < SAVED_PINGS; i++) {
             if (saved[i] < 0)
@@ -844,7 +844,7 @@ static void mtr_curses_graph(
 
     max = net_max(ctl);
 
-    for (at = ctl->display_offset; at < max; at++) {
+    for (at = net_min(ctl) + ctl->display_offset; at < max; at++) {
         printw("%2d. ", at + 1);
 
         addr = net_addr(at);
