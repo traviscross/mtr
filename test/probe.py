@@ -369,6 +369,26 @@ class TestProbeTCP(mtrpacket.MtrPacketTest):
         reply = self.parse_reply()
         self.assertEqual(reply.command_name, 'reply')
 
+    def test_tcp_local_port(self):
+        'Test local-port is the source port of the first TCP probe'
+
+        if not check_feature(self, 'tcp'):
+            return
+
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.addCleanup(listener.close)
+        listener.bind(('127.0.0.1', 0))
+        listener.listen(1)
+        listener.settimeout(2)
+
+        cmd = '81 send-probe ip-4 127.0.0.1 protocol tcp port ' + \
+            str(listener.getsockname()[1]) + ' local-port 40000'
+        self.write_command(cmd)
+
+        connection, peer = listener.accept()
+        connection.close()
+        self.assertEqual(peer[1], 40000)
+
     @unittest.skipUnless(mtrpacket.HAVE_IPV6, 'No IPv6')
     def test_tcp_v6(self):
         'Test IPv6 TCP probes'

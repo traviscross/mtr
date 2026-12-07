@@ -565,6 +565,18 @@ void send_probe(
     int trytimes;
     int packet_size = 0;
 
+    /*
+       For TCP and SCTP the source port is taken from the probe counter,
+       so local-port sets where that counter starts.  This keeps the
+       source ports of concurrent mtr processes apart.
+     */
+    if (param->local_port && !net_state->platform.next_sequence_seeded &&
+        (param->protocol == IPPROTO_TCP ||
+         param->protocol == IPPROTO_SCTP)) {
+        net_state->platform.next_sequence = param->local_port;
+        net_state->platform.next_sequence_seeded = true;
+    }
+
     probe = alloc_probe(net_state, param->command_token);
     if (probe == NULL) {
         printf("%d probes-exhausted\n", param->command_token);

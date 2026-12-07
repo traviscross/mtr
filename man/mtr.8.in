@@ -525,6 +525,10 @@ rotating privileged ports into the high end of the UDP port range unless
 .B \-\-port
 was given; in that case, UDP traces encode the probe sequence number in
 the source port instead.
+For TCP and SCTP traces, each probe uses its own source port, counting up
+from 33434.  With this option the count starts at
+.I LOCALPORT
+instead, so that concurrent mtr processes can be given separate port ranges.
 .TP
 .B \-Z \fISECONDS\fR, \fB\-\-timeout \fISECONDS
 The number of seconds to keep probe sockets open before giving up on

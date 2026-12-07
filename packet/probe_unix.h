@@ -98,6 +98,9 @@ struct net_state_platform_t {
 
     /*  The next port number to use when creating a new probe  */
     int next_sequence;
+
+    /*  true once local-port has set the start of next_sequence  */
+    bool next_sequence_seeded;
 };
 
 struct net_state_t;
