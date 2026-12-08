@@ -116,7 +116,7 @@ struct mtr_ctl {
     int maxUnknown;             /* stop ping threshold */
     int maxDisplayPath;         /* maximum number of ECMP paths to display */
     int remoteport;             /* target port for TCP tracing */
-    int localport;              /* source port for UDP tracing */
+    int localport;              /* source port for UDP, first one for TCP/SCTP */
     int probe_timeout;          /* timeout for probe sockets */
     int cache_timeout;          /* seconds to skip probes for recently seen hops */
     unsigned char fld_active[2 * MAXFLD];       /* SO_MARK to set for ping packet */
