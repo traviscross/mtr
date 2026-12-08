@@ -70,17 +70,13 @@ bool inner_ip_matches_probe(
     if (probe->remote_addr.ss_family != remote_addr->ss_family)
         return false;
 
-    if (af == AF_INET)
-    {
+    if (af == AF_INET) {
         saddr = &((struct IPHeader *)ip)->saddr;
         daddr = &((struct IPHeader *)ip)->daddr;
-    } else
-    if (af == AF_INET6)
-    {
+    } else if (af == AF_INET6) {
         daddr = &((struct IP6Header *)ip)->daddr;
         saddr = &((struct IP6Header *)ip)->saddr;
-    } else
-    {
+    } else {
         return false;
     }
 
@@ -233,7 +229,7 @@ void handle_inner_ip4_packet(
 #endif
 
     if (packet_length < ip_icmp_size) {
-            return;
+        return;
     }
     if (ip->protocol == IPPROTO_ICMP) {
         icmp = (struct ICMPHeader *) (ip + 1);
