@@ -536,6 +536,95 @@ class TestTCPReplyVerification(mtrpacket.MtrPacketTest):
         self.assertEqual(reply.command_name, 'no-reply')
 
 
+UDP_VERIFY_TARGET = '192.0.2.1'  # TEST-NET-1, nobody owns it
+UDP_VERIFY_TTL = 64  # high, so no router expires the probe and answers it
+UDP_VERIFY_FIRST_SEQUENCE = 33434  # MIN_PORT, sequence of the first probe
+UDP_VERIFY_LOCAL_PORT = 40000
+
+
+def build_udp_time_exceeded(inner_src, inner_dst, src_port, dst_port,
+                            checksum):
+    'Build an ICMP time-exceeded message quoting an IPv4 UDP packet'
+
+    udp = struct.pack('!HHHH', src_port, dst_port, 8, checksum)
+    ip = struct.pack('!BBHHHBBH4s4s', 0x45, 0, 20 + len(udp), 0, 0,
+                     1, socket.IPPROTO_UDP, 0,
+                     socket.inet_aton(inner_src),
+                     socket.inet_aton(inner_dst))
+    body = ip + udp
+
+    csum = icmp_checksum(struct.pack('!BBHI', 11, 0, 0, 0) + body)
+    return struct.pack('!BBHI', 11, 0, csum, 0) + body
+
+
+class TestUDPReplyVerification(mtrpacket.MtrPacketTest):
+    '''Test that an ICMP error quoting a UDP probe is matched on all of
+    the probe's ports, checksum and addresses, even when a requested
+    port equals the sequence number of another probe'''
+
+    def probe_twice_and_inject(self, options, src_port, dst_port, checksum):
+        '''Send two UDP probes with the given options, inject a
+        time-exceeded message quoting the given ports and checksum,
+        and return the reply to each probe by token'''
+
+        for token in (90, 91):
+            cmd = str(token) + ' send-probe ip-4 ' + UDP_VERIFY_TARGET + \
+                ' protocol udp ' + options + \
+                ' ttl ' + str(UDP_VERIFY_TTL) + ' timeout 2'
+            self.write_command(cmd)
+
+        #  Give mtr-packet time to register the probes
+        time.sleep(0.3)
+
+        packet = build_udp_time_exceeded(
+            local_address_for(UDP_VERIFY_TARGET), UDP_VERIFY_TARGET,
+            src_port, dst_port, checksum)
+
+        sender = socket.socket(
+            socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_ICMP)
+        sender.sendto(packet, ('127.0.0.1', 0))
+        sender.close()
+
+        replies = [self.parse_reply() for _ in range(2)]
+        return {reply.token: reply.command_name for reply in replies}
+
+    def test_matching_reply_accepted(self):
+        'Test a reply quoting the second probe goes to the second probe'
+
+        replies = self.probe_twice_and_inject(
+            'port 990', UDP_VERIFY_FIRST_SEQUENCE + 1, 990, 0)
+        self.assertEqual(replies, {90: 'no-reply', 91: 'ttl-expired'})
+
+    def test_port_equal_to_sequence(self):
+        '''Test a reply goes to the probe it quotes when the requested
+        port equals the sequence number of another probe'''
+
+        port = UDP_VERIFY_FIRST_SEQUENCE
+        replies = self.probe_twice_and_inject(
+            'port ' + str(port), UDP_VERIFY_FIRST_SEQUENCE + 1, port, 0)
+        self.assertEqual(replies, {90: 'no-reply', 91: 'ttl-expired'})
+
+    def test_sequence_in_checksum(self):
+        '''Test a reply goes to the probe whose sequence number is in the
+        quoted checksum when both ports were requested'''
+
+        port = UDP_VERIFY_FIRST_SEQUENCE
+        replies = self.probe_twice_and_inject(
+            'port ' + str(port) + ' local-port ' + str(UDP_VERIFY_LOCAL_PORT),
+            UDP_VERIFY_LOCAL_PORT, port, UDP_VERIFY_FIRST_SEQUENCE + 1)
+        self.assertEqual(replies, {90: 'no-reply', 91: 'ttl-expired'})
+
+    def test_wrong_checksum_ignored(self):
+        '''Test a reply quoting a checksum that is no probe's sequence
+        number is ignored when both ports were requested'''
+
+        port = UDP_VERIFY_FIRST_SEQUENCE
+        replies = self.probe_twice_and_inject(
+            'port ' + str(port) + ' local-port ' + str(UDP_VERIFY_LOCAL_PORT),
+            UDP_VERIFY_LOCAL_PORT, port, 12345)
+        self.assertEqual(replies, {90: 'no-reply', 91: 'no-reply'})
+
+
 class TestProbeSCTP(mtrpacket.MtrPacketTest):
     'Test SCTP probes'
 

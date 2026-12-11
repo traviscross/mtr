@@ -38,6 +38,9 @@ struct probe_platform_t {
 
     /*  The time at which the probe was sent  */
     struct timeval departure_time;
+
+    /*  true if the sequence number is carried in the UDP checksum  */
+    bool udp_sequence_in_checksum;
 };
 
 /*  We'll use rack sockets to send and receive probes on Unix systems  */

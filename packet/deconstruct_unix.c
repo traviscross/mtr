@@ -97,7 +97,11 @@ bool inner_ip_matches_probe(
     Handle a UDP packet received embedded in an ICMP reply.
     The sequence number identifying the probe might be in
     the source port number, the destination port number, or
-    the checksum.  We'll check all three.
+    the checksum.  Rather than looking the probe up by any one
+    of them, accept only the probe whose ports, checksum (when
+    it carries the sequence number) and addresses all match.
+    A requested port can equal the sequence number of another
+    probe, which then must not claim the reply.
 */
 static
 void handle_inner_udp_packet(
@@ -114,28 +118,25 @@ void handle_inner_udp_packet(
 {
     struct probe_t *probe;
 
-    probe = find_probe(net_state, IPPROTO_UDP, 0, udp->dstport);
-    if (probe == NULL) {
-        probe = find_probe(net_state, IPPROTO_UDP, 0, udp->srcport);
-    }
-    if (probe == NULL) {
-        probe = find_probe(net_state, IPPROTO_UDP, 0, udp->checksum);
-    }
-    if (probe == NULL)
-        return;
+    LIST_FOREACH(probe, &net_state->outstanding_probes, probe_list_entry) {
+        if (udp->dstport != *sockaddr_port_offset(&probe->remote_addr))
+            continue;
 
-    if (udp->dstport != *sockaddr_port_offset(&probe->remote_addr) )
-        return;
+        if (udp->srcport != *sockaddr_port_offset(&probe->local_addr))
+            continue;
 
-    if (udp->srcport != *sockaddr_port_offset(&probe->local_addr) )
-        return;
+        if (probe->platform.udp_sequence_in_checksum &&
+            udp->checksum != htons(probe->sequence))
+            continue;
 
-    if (!inner_ip_matches_probe(probe, remote_addr, af, ip))
-        return;
+        if (!inner_ip_matches_probe(probe, remote_addr, af, ip))
+            continue;
 
-    /* probe is not null */
-    receive_probe(net_state, probe, icmp_result,
+        /*  receive_probe() frees the probe, so stop iterating  */
+        receive_probe(net_state, probe, icmp_result,
                       remote_addr, timestamp, mpls_count, mpls);
+        return;
+    }
 }
 
 /*
