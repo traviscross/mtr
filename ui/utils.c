@@ -74,14 +74,18 @@ int strtoint_or_err(
     const char *str,
     const char *errmesg)
 {
-    int num;
+    long num;
     char *end = NULL;
 
     if (str != NULL && *str != '\0') {
         errno = 0;
         num = strtol(str, &end, 0);
         if (errno == 0 && str != end && end != NULL && *end == '\0') {
-            return num;
+            /* where long is wider than int, do not cut the value */
+            if (num >= INT_MIN && num <= INT_MAX) {
+                return num;
+            }
+            errno = ERANGE;
         }
     }
     error(EXIT_FAILURE, errno, "%s: '%s'", errmesg, str);
