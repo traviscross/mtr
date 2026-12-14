@@ -166,6 +166,7 @@ void set_udp_ports(
         if (param->local_port) {
             udp->srcport = htons(param->local_port);
             udp->checksum = htons(probe->sequence);
+            probe->platform.udp_sequence_in_checksum = true;
         } else {
             udp->srcport = htons(probe->sequence);
             udp->checksum = 0;
