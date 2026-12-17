@@ -4,6 +4,167 @@ The new release script will do a "git shortlog" to add
 the commit messages here. 
 
 #NEW_STUFF_HERE this is a tag my script looks for. 
+V0.97
+   Aaron Lipinski (1):
+         fix: avoid undefined behavior in random seed
+   
+   Darafei Praliaskouski (54):
+         ui: throttle curses redraws during packet bursts
+         ci: fix GitHub Actions test workflow
+         docs: document default trace ports
+         packet: avoid privileged default udp source ports
+         fix: read split mode keys without curses
+         options: parse quoted MTR_OPTIONS arguments
+         test: cover TTL option validation
+         report: preflight multiple target families
+         docs: explain stripchart markers
+         docs: clarify raw ping time units
+         xml: expose hub host address separately
+         fix: address static analyzer findings
+         fix(mpls): print stack flag without suffix
+         fix(gtk): bound formatter output
+         fix(cygwin): initialize ICMP reply address
+         fix(cmdpipe): clarify mtr-packet startup failures
+         fix(dns): terminate resolver subprocesses on exit
+         fix(packet): retain bind-to-device capability
+         refactor(csv): remove unused close loop
+         docs: align CSV separator description
+         docs: clarify ASN lookup defaults
+         fix(cmdpipe): explain probe permission errors
+         fix(install): honor transformed packet helper
+         report: print partial output on interrupt
+         fix(dns): ignore empty PTR hostnames
+         fix(dns): check resolver pipe setup failures
+         fix(report): show hop errors in report outputs
+         fix: reject unspecified destination addresses
+         desktop: install AppStream metadata
+         docs: clarify how mtr probes hops
+         refactor(dns): share hostname usefulness helper
+         docs: document braille display mode
+         net: resolve IDN hostnames with AI_IDN
+         options: accept target ports in host arguments
+         net: simplify AI_IDN guards
+         fix(cmdpipe): bound probe command appends
+         fix(cmdpipe): share packet command tokens
+         fix(packet): drop capabilities permanently
+         test(dist): cover tarball version metadata
+         test(curses): cover large count formatting
+         feat(output): show loss with two decimals
+         test(options): cover quoted MTR_OPTIONS order
+         feat(curses): add report snapshot on exit
+         test(output): cover bad host exit status
+         test(split): cover closed stdin exit
+         docs(man): explain stripchart scale symbols
+         feat(ipinfo): accept multiple fields
+         fix(curses): show decimal latency scale
+         feat(curses): add compact and scale controls
+         feat(curses): show host and protocol in title
+         csv: omit trailing empty header field
+         curses: honor first TTL in stripchart views
+         curses: derive latency scales from the observed minimum
+         ui: repaint idle curses screens on clock ticks
+   
+   Dmitrii Allyanov (2):
+         Add -D (--due-ttl) option.
+         fix numhosts calculation. Improve -D (--due-ttl) option
+   
+   Emin Kokalari (1):
+         Update split.c
+   
+   Jeroen Roovers (1):
+         build: search terminal info libraries
+   
+   Logan Ingalls (1):
+         Raw pings output time in usec. Correct args and docs.
+   
+   Martin Pels (1):
+         Fix address/hostname completion
+   
+   Maycon (2):
+         ui: replace non-BMP braille char U+1FB10 with U+28FF
+         ui: fix braille display mode on Cygwin
+   
+   Petr Sumbera (1):
+         packet: skip bind() on Solaris raw ICMPv4 sockets
+   
+   R.E. Wolff (17):
+         Added backticks around host. Fixes #536
+         Upgraded maxpacket to 64k. Fixes #553
+         Included apple ASN fix
+         Added explanation why restricively running under sudo is not a good idea
+         Merge branch 'master' of github.com:traviscross/mtr
+         Fixed some irritating compiler warnings
+         Merge branch 'master' of github.com:traviscross/mtr
+         Updated SECURITY: Do not allow selective mtr-access using SUDO. It is not secure.
+         Merge branch 'master' of github.com:traviscross/mtr
+         fixed rand init a bit to use more bits of the pid
+         Merge branch 'master' of github.com:traviscross/mtr
+         removed stupid old (
+         Fixed possible buffer overrun in asn code-- Michał Majchrowicz
+         Merge branch 'master' of github.com:traviscross/mtr
+         Upgraded workflows some more
+         Upgraded workflows some more
+         codestyle fixes for the new code.
+   
+   Roger Wolff (79):
+         Update test.yaml
+         Update test.yaml
+         Update mtrpacket.py
+         Upgrade the workflows to use more modern stuff
+   
+   Romanowski, Jakub (6):
+         Move inner IP address check of UDP replies into a helper
+         Verify ports and addresses of TCP probe replies
+         Test that TCP probe replies must match the probe
+         Test that short ICMP replies are handled safely
+         Use -L as the first source port of TCP and SCTP probes
+         Match UDP replies on all quoted fields
+   
+   Sevan Janiyan (3):
+         ui/asn.c: No need to define BIND_8_COMPAT
+         packet/construct_unix.c: unused variable
+         packet/construct_unix.c: Only set IPV6_TCLASS if defined.
+   
+   Sharif Nassar (1):
+         Require protocol set if port is set
+   
+   Steven Noonan (1):
+         fix(packet): stop re-binding the send socket to its device on every probe
+   
+   aradcoh (3):
+         dos fixed, oss fuzz integration added
+         fix: formatting in deconstruct unix
+         fix: formatting in deconstruct unix II
+   
+   bluPhy (1):
+         Fix typos in comments and docstrings across codebase
+   
+   dvallyanov (1):
+         fix numhosts calculation. Improve -D (--due-ttl) option
+   
+   flu0r1ne (1):
+         packet: rename shared UDP checksum helper
+   
+   omrzk (1):
+         Support comments in host files
+   
+   orbisai0security (1):
+         fix: V-005 security vulnerability
+   
+   yvs (12):
+         csv: preserve blank output fields
+         options: add cache mode for known hops
+         options: reject invalid bit patterns
+         net: use arc4random_uniform when available
+         curses: validate packet size input
+         curses: drain queued resize events
+         split: support more interactive keys
+         options: reject invalid tos values
+         net: unmap IPv4-mapped targets by default
+         curses: support keypad scroll keys
+         options: show build features with -vv
+         curses: keep bit pattern range consistent
+   
 V0.96
    23hiro (1):
          Merge branch 'traviscross:master' into master
