@@ -340,6 +340,10 @@ was built for this to work.
 Use this option to set
 .B mtr
 to spit out a format that is suitable for a split-user interface.
+It writes an updated row to standard output when a hop's displayed
+statistics change. Unlike
+.BR \-\-raw ,
+this mode reports per-hop summaries rather than individual probe events.
 .TP
 .B \-n\fR, \fB\-\-no\-dns
 Use this option to force
