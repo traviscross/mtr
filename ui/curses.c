@@ -44,6 +44,15 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
+/* The braille display uses wide-character curses functions (addwstr).
+   X/Open Curses declares them only when _XOPEN_SOURCE_EXTENDED (or
+   _XOPEN_SOURCE >= 500) is defined. glibc's _GNU_SOURCE implies the
+   latter, but musl's does not, so request them explicitly. */
+#if defined(HAVE_CURSESW) && defined(ENABLE_BRAILLE) && \
+    !defined(_XOPEN_SOURCE_EXTENDED)
+#define _XOPEN_SOURCE_EXTENDED 1
+#endif
+
 /* On Cygwin, <ncurses.h> is the non-wide variant and lacks addwstr/add_wch.
    Include <ncursesw/ncurses.h> directly when the braille display is built. */
 #if defined(__CYGWIN__) && defined(WITH_BRAILLE_DISPLAY)
