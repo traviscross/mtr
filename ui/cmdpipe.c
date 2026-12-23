@@ -38,7 +38,11 @@
 #endif
 
 #include "packet/cmdparse.h"
+#include "packet/sockaddr.h"
 #include "display.h"
+
+/*  Room for an IPv6 address, '%' and the largest scope id  */
+#define ADDRESS_STRING_SIZE (INET6_ADDRSTRLEN + 11)
 
 
 /*  Set a file descriptor to non-blocking  */
@@ -382,6 +386,38 @@ void close_command_pipe(
 }
 
 
+/*
+    Convert an IP address to a string.  An IPv6 address with a scope id is
+    followed by '%' and that id, as mtr-packet needs it for link-local
+    addresses.
+*/
+static
+int format_address(
+    const struct sockaddr *address,
+    char *str)
+{
+    const struct sockaddr_in6 *addr6;
+    size_t length;
+
+    if (inet_ntop(address->sa_family, sockaddr_addr_offset(address),
+                  str, INET6_ADDRSTRLEN) == NULL) {
+        return -1;
+    }
+
+    if (address->sa_family == AF_INET6) {
+        addr6 = (const struct sockaddr_in6 *) address;
+
+        if (addr6->sin6_scope_id) {
+            length = strlen(str);
+            snprintf(str + length, ADDRESS_STRING_SIZE - length, "%%%u",
+                     (unsigned int) addr6->sin6_scope_id);
+        }
+    }
+
+    return 0;
+}
+
+
 /*  Start building the command string for the "send-probe" command  */
 static
 void construct_base_command(
@@ -389,24 +425,23 @@ void construct_base_command(
     char *command,
     int buffer_size,
     int command_token,
-    ip_t * address,
-    ip_t * localaddress)
+    const struct sockaddr *address,
+    const struct sockaddr *localaddress)
 {
-    char ip_string[INET6_ADDRSTRLEN];
-    char local_ip_string[INET6_ADDRSTRLEN];
+    char ip_string[ADDRESS_STRING_SIZE];
+    char local_ip_string[ADDRESS_STRING_SIZE];
     const char *ip_type;
     const char *local_ip_type;
     const char *protocol;
 
     /*  Convert the remote IP address to a string  */
-    if (inet_ntop(ctl->af, address, ip_string, INET6_ADDRSTRLEN) == NULL) {
+    if (format_address(address, ip_string)) {
 
         display_close(ctl);
         error(EXIT_FAILURE, errno, "invalid remote IP address");
     }
 
-    if (inet_ntop(ctl->af, localaddress,
-                  local_ip_string, INET6_ADDRSTRLEN) == NULL) {
+    if (format_address(localaddress, local_ip_string)) {
 
         display_close(ctl);
         error(EXIT_FAILURE, errno, "invalid local IP address");
@@ -480,8 +515,8 @@ void append_command_format(
 void send_probe_command(
     struct mtr_ctl *ctl,
     struct packet_command_pipe_t *cmdpipe,
-    ip_t * address,
-    ip_t * localaddress,
+    const struct sockaddr *address,
+    const struct sockaddr *localaddress,
     int packet_size,
     int sequence,
     int time_to_live)

@@ -2,7 +2,11 @@
 Tests requiring network emulation
 '''
 
+import os
+import socket
+import subprocess
 import sys
+import time
 import unittest
 import netem
 from netem import Host, Link, Network, Rpfilter
@@ -162,6 +166,113 @@ class DualIntfPacketTest(MtrEmulatedPacketTest):
         reply = self.parse_reply()
         self.assertEqual(reply.token, 19)
         self.assertEqual(reply.command_name, 'no-reply')
+
+class LinkLocal(Network):
+    '''Two hosts on one link, with IPv6 link-local addresses only'''
+
+    def __init__(self):
+        super().__init__()
+
+        host0 = Host()
+        host1 = Host()
+
+        link_a = Link()
+        link_a.connect(host0, host1)
+
+        host0.add_address('fe80::a0/64', link_a)
+        host1.add_address('fe80::a1/64', link_a)
+
+        self.host0 = host0
+        self.host1 = host1
+
+        self.link_a = link_a
+
+class LinkLocalPacketTest(MtrEmulatedPacketTest):
+    '''Test probes to an IPv6 link-local address, which is only valid
+    together with an interface'''
+
+    Net = LinkLocal
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+
+        # An address can't be used until duplicate address detection is done
+        for host in (cls.net.host0, cls.net.host1):
+            with host.netns():
+                cls.wait_for_addresses()
+
+    @staticmethod
+    def wait_for_addresses():
+        for _ in range(100):
+            reply = subprocess.run(
+                [netem.find_ip_command(), '-6', 'addr', 'show', 'tentative'],
+                stdout=subprocess.PIPE, check=True)
+            if not reply.stdout:
+                return
+            time.sleep(0.1)
+
+        raise RuntimeError('IPv6 addresses are still tentative')
+
+    def setUp(self):
+        '''Enter the namespace for host0'''
+        self.ns = LinkLocalPacketTest.net.host0.netns()
+        self.ns.enter()
+        self.intf = self.net.host0.intf(self.net.link_a).name
+
+        super().setUp()
+
+    def tearDown(self):
+        '''Exit the namespace for host0'''
+        self.ns.exit()
+
+        super().tearDown()
+
+    def run_mtr(self, *args):
+        # An installed mtr-packet would be found first
+        env = {'MTR_PACKET': './mtr-packet', **os.environ}
+
+        return subprocess.run(
+            ['./mtr', '-6', '--report', '--report-cycles', '1', '--no-dns',
+             '--gracetime', '1', *args],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            universal_newlines=True, timeout=30, env=env)
+
+    def test_probe(self):
+        '''Test mtr-packet with the name and the index of the interface.'''
+
+        index = socket.if_nametoindex(self.intf)
+
+        for zone in (self.intf, index):
+            for args in ('', ' protocol udp', ' protocol tcp',
+                         f' local-ip-6 fe80::a0%{zone}'):
+                with self.subTest(zone=zone, args=args):
+                    self.write_command(
+                        f'20 send-probe ip-6 fe80::a1%{zone}{args}')
+                    reply = self.parse_reply()
+                    self.assertEqual(reply.command_name, 'reply')
+                    self.assertEqual(reply.argument['ip-6'], 'fe80::a1')
+
+    def test_mtr(self):
+        '''Test the ways to give mtr the interface.'''
+
+        target = f'fe80::a1%{self.intf}'
+
+        for args in ([target], ['--udp', target], ['--tcp', target],
+                     ['--address', 'fe80::a0', target],
+                     ['--interface', self.intf, 'fe80::a1']):
+            with self.subTest(args=args):
+                reply = self.run_mtr(*args)
+                self.assertEqual(reply.returncode, 0, reply.stderr)
+                self.assertEqual(reply.stderr, '')
+                self.assertRegex(reply.stdout, r'1\.\|-- fe80::a1 +0\.00%')
+
+    def test_mtr_without_interface(self):
+        '''Test that mtr explains how to give the interface.'''
+
+        reply = self.run_mtr('fe80::a1')
+        self.assertNotEqual(reply.returncode, 0)
+        self.assertIn('fe80::a1%<interface>', reply.stderr)
 
 if __name__ == '__main__':
     supported, err = netem.supported()
