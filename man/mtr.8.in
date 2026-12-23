@@ -157,6 +157,11 @@ of a bad (or simply overloaded) link.
 .PP
 The results are usually reported as round-trip-response times in milliseconds
 and the percentage of packet loss.
+.PP
+An IPv6 link-local address must be followed by
+.B %
+and the network interface to use, for example
+.BR fe80::1%eth0 .
 .SH OPTIONS
 .TP
 .B \-h\fR, \fB\-\-help

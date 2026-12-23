@@ -88,7 +88,11 @@ The Internet Protocol version 4 address to probe.
 .I IP-ADDRESS
 .HP 14
 .IP
-The Internet Protocol version 6 address to probe.
+The Internet Protocol version 6 address to probe.  A link-local address must
+be followed by
+.B %
+and the name or the index of the network interface, for example
+.BR fe80::1%eth0 .
 .HP 7
 .IP
 .B protocol

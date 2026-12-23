@@ -26,6 +26,7 @@
 #else
 #include "portability/error.h"
 #endif
+#include <net/if.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,6 +41,51 @@
 
 char *probe_err;
 
+/*
+    Convert an IPv6 address from text.  The address can be followed by '%'
+    and the name or the index of a network interface, which a link-local
+    address needs.
+*/
+static
+int decode_ip6_address(
+    const char *address_string,
+    struct in6_addr *addr6,
+    uint32_t *scope_id)
+{
+    char ip_text[INET6_ADDRSTRLEN];
+    const char *zone;
+    char *endstr;
+    unsigned long index;
+    size_t ip_length;
+
+    *scope_id = 0;
+
+    zone = strchr(address_string, '%');
+    if (zone == NULL) {
+        return inet_pton(AF_INET6, address_string, addr6) == 1 ? 0 : -1;
+    }
+
+    ip_length = zone - address_string;
+    if (ip_length >= sizeof(ip_text)) {
+        return -1;
+    }
+    memcpy(ip_text, address_string, ip_length);
+    ip_text[ip_length] = 0;
+
+    zone++;
+    index = strtoul(zone, &endstr, 10);
+    if (*endstr != 0) {
+        index = if_nametoindex(zone);
+    }
+
+    *scope_id = index;
+    if (*scope_id == 0 || *scope_id != index) {
+        return -1;
+    }
+
+    return inet_pton(AF_INET6, ip_text, addr6) == 1 ? 0 : -1;
+}
+
 /*  Convert the destination address from text to sockaddr  */
 int decode_address_string(
     int ip_version,
@@ -48,6 +94,7 @@ int decode_address_string(
 {
     struct in_addr addr4;
     struct in6_addr addr6;
+    uint32_t scope_id;
     struct sockaddr_in *sockaddr4;
     struct sockaddr_in6 *sockaddr6;
 
@@ -59,7 +106,7 @@ int decode_address_string(
     if (ip_version == 6) {
         sockaddr6 = (struct sockaddr_in6 *) address;
 
-        if (inet_pton(AF_INET6, address_string, &addr6) != 1) {
+        if (decode_ip6_address(address_string, &addr6, &scope_id)) {
             errno = EINVAL;
             return -1;
         }
@@ -68,7 +115,7 @@ int decode_address_string(
         sockaddr6->sin6_port = 0;
         sockaddr6->sin6_flowinfo = 0;
         sockaddr6->sin6_addr = addr6;
-        sockaddr6->sin6_scope_id = 0;
+        sockaddr6->sin6_scope_id = scope_id;
     } else if (ip_version == 4) {
         sockaddr4 = (struct sockaddr_in *) address;
 

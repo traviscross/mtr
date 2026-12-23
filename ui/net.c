@@ -192,8 +192,8 @@ static void net_send_query(
     int seq = new_sequence(ctl, index);
     int time_to_live = index + 1;
 
-    send_probe_command(ctl, &packet_command_pipe, remoteaddress,
-                       sourceaddress, packet_size, seq, time_to_live);
+    send_probe_command(ctl, &packet_command_pipe, remotesockaddr,
+                       sourcesockaddr, packet_size, seq, time_to_live);
 }
 
 
@@ -725,6 +725,19 @@ static void net_find_interface_address_from_name(
 
 
 /*
+    Check for an IPv6 link-local address.  Such an address can exist on
+    several interfaces, and the scope id is what tells the kernel which
+    interface to use.
+*/
+static int is_ip6_link_local(
+    const struct sockaddr *addr)
+{
+    return addr->sa_family == AF_INET6 &&
+        IN6_IS_ADDR_LINKLOCAL(&((const struct sockaddr_in6 *) addr)->sin6_addr);
+}
+
+
+/*
   Find the local address we will use to sent to the remote
   host by connecting a UDP socket and checking the address
   the socket is bound to.
@@ -771,6 +784,13 @@ void net_find_local_address(struct mtr_ctl * ctl)
             return;
         }
 #endif
+        if (errno == EINVAL && is_ip6_link_local(remotesockaddr) &&
+            !((struct sockaddr_in6 *) remotesockaddr)->sin6_scope_id) {
+            error(0, errno, "udp socket connect failed");
+            error(EXIT_FAILURE, 0,
+                  "Please specify the address as %s%%<interface>",
+                  remoteaddr);
+        }
         error(EXIT_FAILURE, errno, "udp socket connect failed");
     }
 
@@ -822,12 +842,21 @@ int net_reopen(
     ctl->af = remotesockaddr->sa_family = sourcesockaddr->sa_family = res->ai_family;
     remoteaddress = sockaddr_addr_offset(remotesockaddr);
     memcpy(remoteaddress, sockaddr_addr_offset(res->ai_addr), sockaddr_addr_size(remotesockaddr));
+    if (ctl->af == AF_INET6) {
+        ((struct sockaddr_in6 *) remotesockaddr)->sin6_scope_id =
+            ((struct sockaddr_in6 *) res->ai_addr)->sin6_scope_id;
+    }
     inet_ntop(remotesockaddr->sa_family, remoteaddress, remoteaddr, sizeof(remoteaddr));
 
     sourceaddress = sockaddr_addr_offset(sourcesockaddr);
 
     if (ctl->InterfaceAddress) {
         net_validate_interface_address(ctl->af, ctl->InterfaceAddress);
+        if (is_ip6_link_local(sourcesockaddr)) {
+            /*  A link-local source is on the interface of the target  */
+            ((struct sockaddr_in6 *) sourcesockaddr)->sin6_scope_id =
+                ((struct sockaddr_in6 *) remotesockaddr)->sin6_scope_id;
+        }
     } else if (ctl->InterfaceName) {
         net_find_interface_address_from_name(
             &sourcesockaddr_struct, ctl->af, ctl->InterfaceName);

@@ -283,6 +283,10 @@ class TestCommandParse(mtrpacket.MtrPacketTest):
             '23 send-probe ip-4 str-value',
             '24 send-probe ip-4 8.8.8.8 timeout str-value',
             '25 send-probe ip-4 8.8.8.8 ttl str-value',
+            '26 send-probe ip-6 fe80::1%',
+            '27 send-probe ip-6 fe80::1%0',
+            '28 send-probe ip-6 fe80::1%4294967297',
+            '29 send-probe ip-6 fe80::1%no-such-interface',
         ]
 
         for cmd in bad_commands:
