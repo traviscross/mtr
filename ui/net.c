@@ -238,6 +238,7 @@ static void net_process_ping(
     int oldjavg;                /* usedByMin */
     int i;                      /* usedByMin */
     int found = 0;
+    int addr_added = 0;
 #ifdef ENABLE_IPV6
     char addrcopy[sizeof(struct in6_addr)];
 #else
@@ -272,6 +273,7 @@ static void net_process_ping(
 
             nh->mplss[i] = *mpls;
             display_rawhost(ctl, index, &nh->addrs[i], mpls);
+            addr_added = 1;
         }
 
         /* Save the latest host in nh->addr only, if the answer was from remotehost and option -D enabled.
@@ -281,7 +283,8 @@ static void net_process_ping(
            if (ctl->dueTTL <= (index + 1)) {
                  memcpy(&nh->addr, addrcopy, sockaddr_addr_size(sourcesockaddr));
                  nh->mpls = *mpls;
-                 display_rawhost(ctl, index, &nh->addr, mpls);
+                 if (!addr_added)
+                     display_rawhost(ctl, index, &nh->addr, mpls);
            }
         } else {
         /* Save the latest host in nh->addr. This
@@ -289,7 +292,8 @@ static void net_process_ping(
          */
         memcpy(&nh->addr, addrcopy, sockaddr_addr_size(sourcesockaddr));
         nh->mpls = *mpls;
-        display_rawhost(ctl, index, &nh->addr, mpls);
+        if (!addr_added)
+            display_rawhost(ctl, index, &nh->addr, mpls);
         }
     }
 

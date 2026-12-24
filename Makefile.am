@@ -13,7 +13,8 @@ TESTS = \
 	format-count-test \
 	test/cmdparse.py \
 	test/param.py \
-	test/probe.py
+	test/probe.py \
+	test/raw.py
 
 TEST_FILES = \
 	test/capability-drop.py \
@@ -23,6 +24,7 @@ TEST_FILES = \
 	test/mtrpacket.py \
 	test/param.py \
 	test/probe.py \
+	test/raw.py \
 	test/lint.sh
 EXTRA_DIST += $(TEST_FILES)
 
