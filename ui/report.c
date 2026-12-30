@@ -147,7 +147,6 @@ static char *host_name_for_addr(
 }
 
 
-#ifdef HAVE_IPINFO
 static void print_mpls(
     struct mplslen *mpls)
 {
@@ -157,12 +156,11 @@ static void print_mpls(
                mpls->label[k], (unsigned int) mpls->tc[k],
                (unsigned int) mpls->s[k], (unsigned int) mpls->ttl[k]);
 }
-#endif
 
 void report_close(
     struct mtr_ctl *ctl)
 {
-    int i, j, at, max, z, w;
+    int i, j, at, max, z;
     struct mplslen *mpls, *mplss;
     ip_t *addr;
     ip_t *addr2 = NULL;
@@ -253,11 +251,13 @@ void report_close(
         }
         printf("%s\n", buf);
 
+        if (ctl->enablempls)
+            print_mpls(mpls);
+
         /* This feature shows 'loadbalances' on routes */
 
         /* Print list of all hosts that have responded from ttl = at + 1 away */
         for (z = 0; z < ctl->maxDisplayPath; z++) {
-            int found = 0;
             addr2 = net_addrs(at, z);
             mplss = net_mplss(at, z);
             if ((addrcmp
@@ -268,84 +268,21 @@ void report_close(
                         ((void *) addr, (void *) addr2,
                           ctl->af)) == 0) {
                 continue; /* Latest Host is already printed */
+            }
+
+            snprint_addr(ctl, name, sizeof(name), addr2);
+#ifdef HAVE_IPINFO
+            if (is_printii(ctl)) {
+                printf("     %s%s\n", fmt_ipinfo(ctl, addr2), name);
             } else {
-                snprint_addr(ctl, name, sizeof(name), addr2);
-                snprintf(fmt, sizeof(fmt), "        %%-%zus", len_hosts);
-                snprintf(buf, sizeof(buf), fmt,  name);
-                printf("%s\n", buf);
-            }
-            for (w = 0; w < z; w++)
-                /* Ok... checking if there are ips repeated on same hop */
-                if ((addrcmp
-                     ((void *) addr2, (void *) net_addrs(at, w),
-                      ctl->af)) == 0) {
-                    found = 1;
-                    break;
-                }
-
-            if (!found) {
-
-#ifdef HAVE_IPINFO
-                if (mpls->labels && z == 1 && ctl->enablempls)
-                    print_mpls(mpls);
-                if (is_printii(ctl)) {
-                    snprint_addr(ctl, name, sizeof(name), addr2);
-                    printf("     %s%s\n", fmt_ipinfo(ctl, addr2), name);
-                }
-                if (ctl->enablempls)
-                    print_mpls(mplss);
-#else
-                int k;
-                if (mpls->labels && z == 1 && ctl->enablempls) {
-                    for (k = 0; k < mpls->labels; k++) {
-                        printf
-                            ("    |  |+-- [MPLS: Lbl %lu TC %u S %u TTL %u]\n",
-                             mpls->label[k], (unsigned int) mpls->tc[k],
-                             (unsigned int) mpls->s[k],
-                             (unsigned int) mpls->ttl[k]);
-                    }
-                }
-
-                if (z == 1) {
-                    printf("    |  `|-- %s\n", strlongip(ctl->af, addr2));
-                    for (k = 0; k < mplss->labels && ctl->enablempls; k++) {
-                        printf
-                            ("    |   +-- [MPLS: Lbl %lu TC %u S %u TTL %u]\n",
-                             mplss->label[k], (unsigned int) mplss->tc[k],
-                             (unsigned int) mplss->s[k],
-                             (unsigned int) mplss->ttl[k]);
-                    }
-                } else {
-                    printf("    |   |-- %s\n", strlongip(ctl->af, addr2));
-                    for (k = 0; k < mplss->labels && ctl->enablempls; k++) {
-                        printf
-                            ("    |   +-- [MPLS: Lbl %lu TC %u S %u TTL %u]\n",
-                             mplss->label[k], (unsigned int) mplss->tc[k],
-                             (unsigned int) mplss->s[k],
-                             (unsigned int) mplss->ttl[k]);
-                    }
-                }
 #endif
-            }
-        }
-
-        /* No multipath */
+                printf("        %-*s\n", (int) len_hosts, name);
 #ifdef HAVE_IPINFO
-        if (is_printii(ctl)) {
-            if (mpls->labels && z == 1 && ctl->enablempls)
-                print_mpls(mpls);
-        }
-#else
-        if (mpls->labels && z == 1 && ctl->enablempls) {
-            int k;
-            for (k = 0; k < mpls->labels; k++) {
-                printf("    |   +-- [MPLS: Lbl %lu TC %u S %u TTL %u]\n",
-                       mpls->label[k], (unsigned int) mpls->tc[k],
-                       (unsigned int) mpls->s[k],
-                       (unsigned int) mpls->ttl[k]);
             }
-        }
 #endif
+            if (ctl->enablempls)
+                print_mpls(mplss);
+        }
     }
 }
 
