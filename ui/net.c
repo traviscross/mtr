@@ -65,6 +65,7 @@ struct nethost {
     ip_t addr;                  /* Latest host to respond */
     ip_t addrs[MAX_PATH];        /* For Multi paths/Path Changes: List of all hosts that have responded */
     int err;
+    int icmp_reply;             /* latest answer was a "reply" to an ICMP probe */
     int xmit;
     int returned;
     int sent;
@@ -92,12 +93,14 @@ struct sequence {
     int index;
     int transit;
     int saved_seq;
+    int mtrtype;
     struct timeval time;
 };
 
 
 static struct nethost host[MaxHost];
 static struct sequence sequence[MaxSequence];
+static int target_hop;          /* where the target itself last answered */
 static struct packet_command_pipe_t packet_command_pipe;
 
 static struct sockaddr_storage sourcesockaddr_struct;
@@ -153,6 +156,7 @@ static void save_sequence(
     sequence[seq].index = index;
     sequence[seq].transit = 1;
     sequence[seq].saved_seq = ++host[index].xmit;
+    sequence[seq].mtrtype = ctl->mtrtype;
     memset(&sequence[seq].time, 0, sizeof(sequence[seq].time));
 
     host[index].transit = 1;
@@ -229,6 +233,7 @@ static void net_process_ping(
     struct mtr_ctl *ctl,
     int seq,
     int err,
+    int is_reply,
     struct mplslen *mpls,
     ip_t * addr,
     int totusec)
@@ -253,6 +258,10 @@ static void net_process_ping(
     }
     nh = &host[index];
     nh->err = err;
+    nh->icmp_reply = is_reply && sequence[seq].mtrtype == IPPROTO_ICMP;
+    if (addrcmp(&addrcopy, remoteaddress, ctl->af) == 0) {
+        target_hop = index;
+    }
 
 
 
@@ -491,6 +500,45 @@ int net_jinta(
 }
 
 
+/*
+    The target may reply to an ICMP probe from another of its addresses,
+    as a router does for its IPv6 subnet anycast address.  A firewall that
+    rejects a probe shows up as a "reply" too, so a reply doesn't count if
+    it comes from a router of an earlier hop, or if the target itself last
+    answered at a later hop.  It stops counting when a later probe to
+    that hop gets no answer.  Replies to other probes never count, because
+    a firewall may reject only some ports.
+*/
+static int target_reached(
+    struct mtr_ctl *ctl,
+    int at)
+{
+    int i;
+
+    if (at + 1 < ctl->dueTTL) {
+        return 0;
+    }
+
+    if (host_addr_cmp(at, remoteaddress, ctl->af) == 0) {
+        return 1;
+    }
+
+    if (at < target_hop || !host[at].icmp_reply || !host[at].up ||
+        ctl->mtrtype != IPPROTO_ICMP) {
+        return 0;
+    }
+
+    for (i = 0; i < at; i++) {
+        if (!host[i].icmp_reply &&
+            host_addr_cmp(i, &host[at].addr, ctl->af) == 0) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+
 int net_max(
     struct mtr_ctl *ctl)
 {
@@ -499,7 +547,7 @@ int net_max(
 
     max = 0;
     for (at = 0; at < ctl->maxTTL; at++) {
-        if (host_addr_cmp(at , remoteaddress, ctl->af) == 0) {
+        if (target_reached(ctl, at)) {
             return at + 1;
         } else if (host[at].err != 0) {
             /*
@@ -623,9 +671,9 @@ int net_send_batch(
            If the line proves necessary, it should at least NOT trigger that line
            when host[i].addr == 0
            Overall, this "if" statement terminates the batch immediately after
-           receiving the first response from "remoteaddress".
+           receiving the first response from the target.
            Keep this behavior, but take into account the state of added -D (dueTTL) option. */
-        if (host_addr_cmp(i, remoteaddress, ctl->af) == 0 && ctl->dueTTL <= (i + 1)) {
+        if (target_reached(ctl, i)) {
             restart = 1;
             numhosts = i - ctl->fstTTL + 2; /* Saves batch_at - index number of probes in the next round!*/
             break;
@@ -633,7 +681,7 @@ int net_send_batch(
     }
 
     if (                        /* success in reaching target */
-           (host_addr_cmp(batch_at, remoteaddress, ctl->af) == 0 && ctl->dueTTL <= (batch_at + 1)) ||
+           target_reached(ctl, batch_at) ||
            /* fail in consecutive maxUnknown (firewall?) */
            (n_unknown > ctl->maxUnknown && ctl->dueTTL <= (batch_at + 1)) ||
            /* or reach limit  */
@@ -880,6 +928,7 @@ void net_reset(
 
     batch_at = ctl->fstTTL - 1; /* above replacedByMin */
     numhosts = 10;
+    target_hop = 0;
 
     for (i = 0; i < SAVED_PINGS; i++)
         template.saved[i] = -2;
