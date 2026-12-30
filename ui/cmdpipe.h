@@ -48,6 +48,7 @@ void (
     struct mtr_ctl * ctl,
     int sequence,
     int err,
+    int is_reply,
     struct mplslen * mpls,
     ip_t * addr,
     int round_trip_time);

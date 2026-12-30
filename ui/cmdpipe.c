@@ -823,8 +823,8 @@ void handle_command_reply(
     if (parse_reply_arguments
         (ctl, &reply, &fromaddress, &round_trip_time, &mpls)) {
 
-        reply_func(ctl, seq_num, err, &mpls, (void *) &fromaddress,
-                   round_trip_time);
+        reply_func(ctl, seq_num, err, !strcmp(reply_name, "reply"), &mpls,
+                   (void *) &fromaddress, round_trip_time);
     }
 }
 

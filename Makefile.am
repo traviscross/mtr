@@ -10,6 +10,7 @@ TESTS = \
 	test/capability-drop.py \
 	test/dist-version.sh \
 	test/file_hosts.py \
+	test/reached.py \
 	format-count-test \
 	test/cmdparse.py \
 	test/param.py \
@@ -19,6 +20,7 @@ TEST_FILES = \
 	test/capability-drop.py \
 	test/dist-version.sh \
 	test/file_hosts.py \
+	test/reached.py \
 	test/cmdparse.py \
 	test/mtrpacket.py \
 	test/param.py \
