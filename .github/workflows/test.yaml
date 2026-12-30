@@ -36,5 +36,7 @@ jobs:
         run: python3 ./test/file_hosts.py
       - name: Run test - reached.py
         run: python3 ./test/reached.py
+      - name: Run test - send_errors.py
+        run: python3 ./test/send_errors.py
       - name: Run test - cmdparse.py
         run: sudo python3 ./test/cmdparse.py

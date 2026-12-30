@@ -19,6 +19,8 @@
 #ifndef CMDPIPE_H
 #define CMDPIPE_H
 
+#include <stdbool.h>
+
 #include "mtr.h"
 
 #define COMMAND_BUFFER_SIZE 4096
@@ -40,6 +42,9 @@ struct packet_command_pipe_t {
 
     /*  the number of bytes currently used in reply_buffer  */
     size_t reply_buffer_used;
+
+    /*  true once a probe was answered or timed out  */
+    bool probe_sent;
 };
 
 typedef

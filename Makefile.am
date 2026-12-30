@@ -11,6 +11,7 @@ TESTS = \
 	test/dist-version.sh \
 	test/file_hosts.py \
 	test/reached.py \
+	test/send_errors.py \
 	format-count-test \
 	test/cmdparse.py \
 	test/param.py \
@@ -21,6 +22,7 @@ TEST_FILES = \
 	test/dist-version.sh \
 	test/file_hosts.py \
 	test/reached.py \
+	test/send_errors.py \
 	test/cmdparse.py \
 	test/mtrpacket.py \
 	test/param.py \

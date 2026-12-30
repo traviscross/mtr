@@ -40,6 +40,7 @@
 #include "packet/cmdparse.h"
 #include "packet/sockaddr.h"
 #include "display.h"
+#include "net.h"
 
 /*  Room for an IPv6 address, '%' and the largest scope id  */
 #define ADDRESS_STRING_SIZE (INET6_ADDRSTRLEN + 11)
@@ -343,6 +344,7 @@ int open_command_pipe(
         cmdpipe->pid = child_pid;
         cmdpipe->read_fd = stdout_pipe[0];
         cmdpipe->write_fd = stdin_pipe[1];
+        cmdpipe->probe_sent = false;
 
         /*  We don't need the child ends of the pipe open in the parent.  */
         close(stdout_pipe[1]);
@@ -718,17 +720,47 @@ bool parse_reply_arguments(
 
 
 /*
+    Check for an error which can go away while we are running:  the source
+    address is missing while the network reconnects, or the operating
+    system is short of buffer space.
+*/
+static
+bool is_transient_error(
+    const struct command_t *reply)
+{
+    if (!strcmp(reply->command_name, "address-not-available")) {
+        return true;
+    }
+
+    return !strcmp(reply->command_name, "unexpected-error") &&
+        reply->argument_count > 0 &&
+        !strcmp(reply->argument_name[0], "errno") &&
+        atoi(reply->argument_value[0]) == ENOBUFS;
+}
+
+
+/*
     If an mtr-packet command has returned an error result,
-    report the error and exit.
+    report the error and exit.  Once a probe was answered or timed out,
+    a transient error isn't fatal.  The probe which couldn't be sent
+    counts as lost.
 */
 static
 void handle_reply_errors(
     struct mtr_ctl *ctl,
+    const struct packet_command_pipe_t *cmdpipe,
     struct command_t *reply)
 {
     char *reply_name;
 
     reply_name = reply->command_name;
+
+    if (cmdpipe->probe_sent && is_transient_error(reply)) {
+        if (!strcmp(reply_name, "address-not-available")) {
+            net_local_address_lost(ctl);
+        }
+        return;
+    }
 
     if (!strcmp(reply_name, "probes-exhausted")) {
         display_close(ctl);
@@ -771,6 +803,7 @@ void handle_reply_errors(
 static
 void handle_command_reply(
     struct mtr_ctl *ctl,
+    struct packet_command_pipe_t *cmdpipe,
     char *reply_str,
     probe_reply_func_t reply_func)
 {
@@ -794,10 +827,16 @@ void handle_command_reply(
         return;
     }
 
-    handle_reply_errors(ctl, &reply);
+    handle_reply_errors(ctl, cmdpipe, &reply);
 
     seq_num = reply.token;
     reply_name = reply.command_name;
+
+    /*  Answers and timeouts are only reported for probes which were sent  */
+    if (!strcmp(reply_name, "reply") || !strcmp(reply_name, "ttl-expired")
+            || !strcmp(reply_name, "no-reply")) {
+        cmdpipe->probe_sent = true;
+    }
 
     /*  Check for known reply types.  */
     if (!strcmp(reply_name, "reply")
@@ -873,7 +912,7 @@ void consume_reply_buffer(
         *end_of_reply = 0;
 
         /*  Parse and record the reply results  */
-        handle_command_reply(ctl, reply_start, reply_func);
+        handle_command_reply(ctl, cmdpipe, reply_start, reply_func);
 
         reply_start = end_of_reply + 1;
     }

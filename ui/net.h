@@ -39,6 +39,8 @@ extern int net_open(
 extern int net_reopen(
     struct mtr_ctl *ctl,
     struct addrinfo *res);
+extern void net_local_address_lost(
+    struct mtr_ctl *ctl);
 extern void net_reset(
     struct mtr_ctl *ctl);
 extern void net_close(
