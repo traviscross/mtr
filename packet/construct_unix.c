@@ -498,6 +498,15 @@ int open_stream_socket(
         /*  EINPROGRESS simply means the connection is in progress  */
         if (errno != EINPROGRESS) {
             close(stream_socket);
+
+            /*
+               The port is taken for this destination.  bind() uses the
+               same error for a missing source address, where trying
+               another port doesn't help.
+             */
+            if (errno == EADDRNOTAVAIL) {
+                errno = EADDRINUSE;
+            }
             return -1;
         }
     }

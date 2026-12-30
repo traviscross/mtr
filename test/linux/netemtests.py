@@ -274,6 +274,62 @@ class LinkLocalPacketTest(MtrEmulatedPacketTest):
         self.assertNotEqual(reply.returncode, 0)
         self.assertIn('fe80::a1%<interface>', reply.stderr)
 
+class ChangingAddress(Network):
+    '''Two hosts on one link, where host0 gets another address'''
+
+    def __init__(self):
+        super().__init__()
+
+        host0 = Host()
+        host1 = Host()
+
+        link_a = Link()
+        link_a.connect(host0, host1)
+
+        host0.add_address('172.30.3.2/24', link_a)
+        host1.add_address('172.30.3.1/24', link_a)
+
+        self.host0 = host0
+        self.host1 = host1
+
+        self.link_a = link_a
+
+class ChangingAddressTest(unittest.TestCase):
+    '''Test a network which goes away and comes back with another
+    address while mtr is running'''
+
+    def test_mtr(self):
+        env = {'MTR_PACKET': './mtr-packet', **os.environ}
+
+        for args in ([], ['--udp'], ['--tcp']):
+            with self.subTest(args=args), ChangingAddress() as net, \
+                    net.host0.netns():
+                self.check_mtr(net.host0.intf(net.link_a).name, args, env)
+
+    def check_mtr(self, intf, args, env):
+        def change_address(action, address):
+            subprocess.run([netem.find_ip_command(), 'addr', action,
+                            address, 'dev', intf], check=True)
+
+        with subprocess.Popen(
+                ['./mtr', '-4', '--raw', '--report-cycles', '6', '--no-dns',
+                 '--max-ttl', '1', '--gracetime', '1', *args, '172.30.3.1'],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                universal_newlines=True, env=env) as mtr:
+            # The first probe is answered, the next one can't be sent
+            for line in mtr.stdout:
+                if line.startswith('p '):
+                    break
+            change_address('del', '172.30.3.2/24')
+            for line in mtr.stdout:
+                if line.startswith('x '):
+                    break
+            change_address('add', '172.30.3.3/24')
+            output, errors = mtr.communicate(timeout=30)
+
+        self.assertEqual(mtr.returncode, 0, errors)
+        self.assertIn('\np ', output)
+
 if __name__ == '__main__':
     supported, err = netem.supported()
 

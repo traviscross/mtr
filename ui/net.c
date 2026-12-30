@@ -103,6 +103,10 @@ static struct sequence sequence[MaxSequence];
 static int target_hop;          /* where the target itself last answered */
 static struct packet_command_pipe_t packet_command_pipe;
 
+static void net_find_local_address(
+    struct mtr_ctl *ctl,
+    int running);
+
 static struct sockaddr_storage sourcesockaddr_struct;
 static struct sockaddr_storage remotesockaddr_struct;
 
@@ -124,6 +128,8 @@ static char remoteaddr[INET6_ADDRSTRLEN];
 static char localaddr[INET_ADDRSTRLEN];
 static char remoteaddr[INET_ADDRSTRLEN];
 #endif
+
+static int local_address_lost;  /* the source address went away once */
 
 static int batch_at = 0;
 static int numhosts = 10;
@@ -629,6 +635,12 @@ int net_send_batch(
        bitpattern<0.  abs(packetsize) and/or abs(bitpattern) will be used
      */
     if (batch_at < ctl->fstTTL) {
+        /* Do this in every round.  An address found during the outage may
+           belong to another interface, and stop being the right one. */
+        if (local_address_lost) {
+            net_find_local_address(ctl, 1);
+        }
+
         if (ctl->cpacketsize < 0) {
             /* Someone used a formula here that tried to correct for the
                "end-error" in "rand()". By "end-error" I mean that if you
@@ -785,17 +797,29 @@ static int is_ip6_link_local(
 }
 
 
+static int is_ip6_loopback(
+    const struct sockaddr *addr)
+{
+    return addr->sa_family == AF_INET6 &&
+        IN6_IS_ADDR_LOOPBACK(&((const struct sockaddr_in6 *) addr)->sin6_addr);
+}
+
+
 /*
   Find the local address we will use to sent to the remote
   host by connecting a UDP socket and checking the address
-  the socket is bound to.
+  the socket is bound to.  While we are running, the network can be
+  down.  Then keep the previous address if there is no route, or if
+  only a link-local or loopback address is left, which can't reach
+  the remote host.
 */
 static
-void net_find_local_address(struct mtr_ctl * ctl)
+void net_find_local_address(struct mtr_ctl * ctl, int running)
 {
     int udp_socket;
     int addr_length;
     struct sockaddr_storage remote_sockaddr;
+    struct sockaddr_storage local_sockaddr;
 
     udp_socket =
         socket(remotesockaddr->sa_family, SOCK_DGRAM, IPPROTO_UDP);
@@ -822,6 +846,11 @@ void net_find_local_address(struct mtr_ctl * ctl)
 
     if (connect
         (udp_socket, (struct sockaddr *) &remote_sockaddr, sockaddr_size(&remote_sockaddr))) {
+        if (running) {
+            close(udp_socket);
+            return;
+        }
+
 #ifdef __linux__
         /* Linux doesn't require source address, so we can support
          * a case when mtr is run against unreachable host (that can become
@@ -842,14 +871,23 @@ void net_find_local_address(struct mtr_ctl * ctl)
         error(EXIT_FAILURE, errno, "udp socket connect failed");
     }
 
-    if (getsockname(udp_socket, sourcesockaddr, &addr_length)) {
+    if (getsockname(udp_socket, (struct sockaddr *) &local_sockaddr, &addr_length)) {
 
         error(EXIT_FAILURE, errno, "local address determination failed");
     }
 
-    inet_ntop(sourcesockaddr->sa_family, sockaddr_addr_offset(sourcesockaddr), localaddr, sizeof(localaddr));
-
     close(udp_socket);
+
+    if (running &&
+        ((is_ip6_link_local((struct sockaddr *) &local_sockaddr) &&
+          !is_ip6_link_local(remotesockaddr)) ||
+         (is_ip6_loopback((struct sockaddr *) &local_sockaddr) &&
+          !is_ip6_loopback(remotesockaddr)))) {
+        return;
+    }
+
+    memcpy(sourcesockaddr, &local_sockaddr, addr_length);
+    inet_ntop(sourcesockaddr->sa_family, sockaddr_addr_offset(sourcesockaddr), localaddr, sizeof(localaddr));
 }
 
 
@@ -897,6 +935,7 @@ int net_reopen(
     inet_ntop(remotesockaddr->sa_family, remoteaddress, remoteaddr, sizeof(remoteaddr));
 
     sourceaddress = sockaddr_addr_offset(sourcesockaddr);
+    local_address_lost = 0;
 
     if (ctl->InterfaceAddress) {
         net_validate_interface_address(ctl->af, ctl->InterfaceAddress);
@@ -910,10 +949,24 @@ int net_reopen(
             &sourcesockaddr_struct, ctl->af, ctl->InterfaceName);
         inet_ntop(sourcesockaddr->sa_family, sourceaddress, localaddr, sizeof(localaddr));
     } else {
-        net_find_local_address(ctl);
+        net_find_local_address(ctl, 0);
     }
 
     return 0;
+}
+
+
+/*
+    The source address has gone away while we are running.  The network
+    may come back with another one, so look it up from now on, unless the
+    user has chosen the address or the interface.
+*/
+void net_local_address_lost(
+    struct mtr_ctl *ctl)
+{
+    if (!ctl->InterfaceAddress && !ctl->InterfaceName) {
+        local_address_lost = 1;
+    }
 }
 
 
