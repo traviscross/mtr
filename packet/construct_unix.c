@@ -591,6 +591,7 @@ int construct_ip4_packet(
     bool is_stream_protocol = false;
     int tos, ttl;
     bool bind_send_socket = true;
+    struct sockaddr_storage bind_addr;
     struct sockaddr_storage current_sockaddr;
     int current_sockaddr_len;
 
@@ -641,6 +642,8 @@ int construct_ip4_packet(
         return 0;
     }
 
+    bind_addr = probe->local_addr;
+
     /*
        The routing mark requires CAP_NET_ADMIN, as opposed to the
        CAP_NET_RAW which we are sometimes explicitly given.
@@ -668,12 +671,14 @@ int construct_ip4_packet(
 #endif
 
     /*
-       Check the current socket address, and if it is the same
-       as the source address we intend, we will skip the bind.
-       This is to accommodate Solaris, which, as of Solaris 11.3,
-       will return an EINVAL error on bind if the socket is already
-       bound, even if the same address is used.
+       Raw sockets bind only a source address.  FreeBSD rejects a raw
+       socket bind() with a non-zero sin_port, and the port is already
+       written in the packet header by construct_udp4_packet().
      */
+    if (net_state->platform.ip4_socket_raw)
+        *sockaddr_port_offset(&bind_addr) = 0;
+
+    memset(&current_sockaddr, 0, sizeof(current_sockaddr));
     current_sockaddr_len = sizeof(struct sockaddr_in);
     if (getsockname(send_socket, (struct sockaddr *) &current_sockaddr,
                     &current_sockaddr_len) == 0) {
@@ -681,7 +686,7 @@ int construct_ip4_packet(
 
         if (net_state->platform.ip4_socket_raw) {
             if (memcmp(&current_sockaddr,
-                       &probe->local_addr, sizeof(struct sockaddr_in)) == 0) {
+                       &bind_addr, sizeof(struct sockaddr_in)) == 0) {
                 bind_send_socket = false;
             }
         } else {
@@ -708,7 +713,7 @@ int construct_ip4_packet(
 #endif
 
     /*  Bind to our local address  */
-    if (bind_send_socket && bind(send_socket, (struct sockaddr *)&probe->local_addr,
+    if (bind_send_socket && bind(send_socket, (struct sockaddr *)&bind_addr,
                 sizeof(struct sockaddr_in))) {
         return -1;
     }
@@ -744,6 +749,7 @@ int construct_ip6_packet(
     int send_socket;
     bool is_stream_protocol = false;
     bool bind_send_socket = true;
+    struct sockaddr_storage bind_addr;
     struct sockaddr_storage current_sockaddr;
     int current_sockaddr_len;
 
@@ -793,13 +799,17 @@ int construct_ip6_packet(
         return 0;
     }
 
+    bind_addr = probe->local_addr;
+
     /*
-       Check the current socket address, and if it is the same
-       as the source address we intend, we will skip the bind.
-       This is to accommodate Solaris, which, as of Solaris 11.3,
-       will return an EINVAL error on bind if the socket is already
-       bound, even if the same address is used.
+       Raw sockets bind only a source address.  FreeBSD rejects a raw
+       socket bind() with a non-zero sin6_port, and the port is already
+       written in the packet header by construct_udp6_packet().
      */
+    if (net_state->platform.ip6_socket_raw)
+        *sockaddr_port_offset(&bind_addr) = 0;
+
+    memset(&current_sockaddr, 0, sizeof(current_sockaddr));
     current_sockaddr_len = sizeof(struct sockaddr_in6);
     if (getsockname(send_socket, (struct sockaddr *) &current_sockaddr,
                     &current_sockaddr_len) == 0) {
@@ -807,7 +817,7 @@ int construct_ip6_packet(
 
         if (net_state->platform.ip6_socket_raw) {
             if (memcmp(&current_sockaddr,
-                       &probe->local_addr, sizeof(struct sockaddr_in6)) == 0) {
+                       &bind_addr, sizeof(struct sockaddr_in6)) == 0) {
                 bind_send_socket = false;
             }
         } else {
@@ -820,7 +830,7 @@ int construct_ip6_packet(
 
     /*  Bind to our local address  */
     if (bind_send_socket) {
-        if (bind(send_socket, (struct sockaddr *) &probe->local_addr,
+        if (bind(send_socket, (struct sockaddr *) &bind_addr,
                  sizeof(struct sockaddr_in6))) {
             return -1;
         }
