@@ -1049,6 +1049,72 @@ static void unmap_v4mapped_addrinfo(
 #endif
 }
 
+static int interface_address_family(
+    const char *address)
+{
+    struct in_addr addr4;
+#ifdef ENABLE_IPV6
+    struct in6_addr addr6;
+#endif
+
+    if (address == NULL)
+        return AF_UNSPEC;
+
+    if (inet_pton(AF_INET, address, &addr4) == 1)
+        return AF_INET;
+
+#ifdef ENABLE_IPV6
+    if (inet_pton(AF_INET6, address, &addr6) == 1)
+        return AF_INET6;
+#endif
+
+    return AF_UNSPEC;
+}
+
+static int preferred_address_family(
+    const struct mtr_ctl *ctl)
+{
+    int family;
+
+    if (ctl->af != DEFAULT_AF || ctl->InterfaceAddress == NULL)
+        return ctl->af;
+
+    family = interface_address_family(ctl->InterfaceAddress);
+    if (family != AF_UNSPEC)
+        return family;
+
+    return ctl->af;
+}
+
+static int resolve_target_address(
+    int preferred_family,
+    int fallback_family,
+    const char *name,
+    struct addrinfo **res)
+{
+    int gai_error;
+    struct addrinfo hints;
+    int family = preferred_family;
+
+    memset(&hints, 0, sizeof hints);
+    hints.ai_family = family;
+    hints.ai_socktype = SOCK_DGRAM;
+#ifdef AI_IDN
+    hints.ai_flags = AI_IDN;
+#endif
+    gai_error = getaddrinfo(name, NULL, &hints, res);
+    if (gai_error && preferred_family != fallback_family) {
+        family = fallback_family;
+        hints.ai_family = family;
+        gai_error = getaddrinfo(name, NULL, &hints, res);
+    }
+
+    if (!gai_error)
+        unmap_v4mapped_addrinfo(family, *res);
+
+    return gai_error;
+}
+
 /*
     For historical reasons, we need a hostent structure to represent
     our remote target for probing.  The obsolete way of doing this
@@ -1061,16 +1127,10 @@ int get_addrinfo_from_name(
     const char *name)
 {
     int gai_error;
-    struct addrinfo hints;
 
     /* gethostbyname2() is deprecated so we'll use getaddrinfo() instead. */
-    memset(&hints, 0, sizeof hints);
-    hints.ai_family = ctl->af;
-    hints.ai_socktype = SOCK_DGRAM;
-#ifdef AI_IDN
-    hints.ai_flags = AI_IDN;
-#endif
-    gai_error = getaddrinfo(name, NULL, &hints, res);
+    gai_error = resolve_target_address(
+        preferred_address_family(ctl), ctl->af, name, res);
     if (gai_error) {
         if (gai_error == EAI_SYSTEM)
             error(0, 0, "Failed to resolve host: %s", name);
@@ -1081,7 +1141,6 @@ int get_addrinfo_from_name(
         return -1;
     }
 
-    unmap_v4mapped_addrinfo(hints.ai_family, *res);
     ctl->af = (*res)->ai_family;
     return 0;
 }
@@ -1106,19 +1165,18 @@ static int validate_report_targets(
     names_t *names)
 {
     struct mtr_ctl lookup_ctl = *ctl;
+    bool first = true;
+
+    lookup_ctl.af = preferred_address_family(ctl);
 
     while (names != NULL) {
         int gai_error;
-        struct addrinfo hints;
         struct addrinfo *res = NULL;
+        int preferred = lookup_ctl.af;
+        int fallback = first ? ctl->af : lookup_ctl.af;
 
-        memset(&hints, 0, sizeof hints);
-        hints.ai_family = lookup_ctl.af;
-        hints.ai_socktype = SOCK_DGRAM;
-#ifdef AI_IDN
-        hints.ai_flags = AI_IDN;
-#endif
-        gai_error = getaddrinfo(names->name, NULL, &hints, &res);
+        gai_error = resolve_target_address(
+            preferred, fallback, names->name, &res);
         if (gai_error) {
             if (gai_error == EAI_SYSTEM) {
                 error(0, 0, "Failed to resolve host: %s", names->name);
@@ -1135,10 +1193,10 @@ static int validate_report_targets(
             return -1;
         }
 
-        unmap_v4mapped_addrinfo(hints.ai_family, res);
         lookup_ctl.af = res->ai_family;
         freeaddrinfo(res);
         names = names->next;
+        first = false;
     }
 
     ctl->af = lookup_ctl.af;
