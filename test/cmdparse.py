@@ -21,7 +21,10 @@
 
 
 import os
+import socket
 import subprocess
+import sys
+import tempfile
 import time
 import unittest
 
@@ -83,6 +86,57 @@ class TestMtrCommandParse(unittest.TestCase):
 
         self.assertEqual(reply.returncode, 0)
         self.assertEqual(reply.stderr, '')
+
+    def test_address_family_matches_source_address(self):
+        '''Test that -a selects the matching address family for a
+        hostname with both IPv4 and IPv6 addresses.'''
+
+        addresses = socket.getaddrinfo(
+            'localhost', None, 0, socket.SOCK_DGRAM)
+        families = {address[0] for address in addresses}
+        if not {socket.AF_INET, socket.AF_INET6} <= families:
+            self.skipTest('localhost does not resolve to IPv4 and IPv6')
+
+        first_family = addresses[0][0]
+        if first_family == socket.AF_INET:
+            local_address, expected, target_family = (
+                '::1', '::1', 'ip-6')
+            if 'ipv6     yes' not in self.run_mtr(
+                    '--version', '--version').stdout:
+                self.skipTest('IPv6 support is not built in')
+        else:
+            local_address, expected, target_family = (
+                '127.0.0.1', '127.0.0.1', 'ip-4')
+
+        with tempfile.TemporaryDirectory() as d:
+            helper = os.path.join(d, 'packet-helper')
+            with open(helper, 'w') as f:
+                f.write('#!' + sys.executable + '\n' + '''import sys
+TARGET_FAMILY = %r
+for line in sys.stdin:
+    args = line.split()
+    if args[1] == 'check-support':
+        print(args[0] + ' feature-support support ok', flush=True)
+    elif args[1] == 'send-probe':
+        address = args[args.index(TARGET_FAMILY) + 1]
+        print(args[0] + ' reply ' + TARGET_FAMILY + ' ' + address +
+              ' round-trip-time 1000', flush=True)
+''' % (target_family,))
+            os.chmod(helper, 0o700)
+            env = os.environ.copy()
+            env.pop('MTR_OPTIONS', None)
+            env['MTR_PACKET'] = helper
+            reply = subprocess.run(
+                [MTR, '--report', '--no-dns', '--report-cycles', '1',
+                 '--max-ttl', '1', '--gracetime', '0.01',
+                 '-a', local_address, 'localhost'],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                universal_newlines=True, timeout=10, env=env,
+            )
+
+        self.assertEqual(reply.returncode, 0, reply.stderr)
+        self.assertEqual(reply.stderr, '')
+        self.assertIn(expected, reply.stdout)
 
     def test_port_with_icmp_fails_flag(self):
         'Test that specifying -P with default ICMP protocol fails.'
